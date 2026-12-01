@@ -2,7 +2,7 @@
 
 A modular TypeScript food storefront with React, Vite, an Express API and persistent SQLite storage. The original Three.js pizza experience and all 15 menu products are retained.
 
-Separate npm workspaces live in [frontend](./frontend), [backend](./backend), and [shared](./shared). See [DEPLOYMENT.md](./DEPLOYMENT.md) for Vercel frontend settings, backend hosting, environment variables and persistent storage.
+Separate npm workspaces live in [frontend](./frontend), [backend](./backend), and [shared](./shared). Deploy the whole app as one Vercel project with a hosted Turso/libSQL database; see [DEPLOYMENT.md](./DEPLOYMENT.md) for settings and environment variables. Local development uses SQLite by default.
 
 ## Run locally
 
@@ -24,7 +24,7 @@ The initial menu, stock and HOUSE10 offer are seeded once. Accounts, sessions, p
 - [frontend/src/components](./frontend/src/components): accessible dialog, layout and feedback components.
 - [shared/src](./shared/src): shared TypeScript contracts and pricing rules. The browser API client is in [frontend/src/shared/api.ts](./frontend/src/shared/api.ts).
 - [shared/src/order-status.ts](./shared/src/order-status.ts): one set of order transitions used by the admin UI and API; the server additionally enforces authorization and payment checks.
-- [backend/frontend/src/modules](./backend/frontend/src/modules): authentication, products/reviews, ordering, payments and admin endpoints.
+- [backend/src/modules](./backend/src/modules): authentication, products/reviews, ordering, payments and admin endpoints.
 - [backend/src/lib](./backend/src/lib): database and error handling.
 - [backend/src/tests](./backend/src/tests): API and transaction tests using an isolated in-memory database.
 - [frontend/src/styles](./frontend/src/styles): responsive storefront and management interface styles.
@@ -60,7 +60,7 @@ Order creation is idempotent. Unsigned failure/cancellation callbacks cannot cha
 - `npm run preview`: preview the built client; run the API separately with `npm run dev:api`.
 - `npm start`: run the compiled backend only. Requires `npm run build:backend` first, `APP_URL=https://your-frontend-domain` and persistent SQLite storage. The production server binds to `0.0.0.0` by default. The frontend is deployed separately and proxies `/api` to this backend. Production runs on Node without tsx.
 
-The storefront is a working local application with sample business content. Before accepting actual orders, verify recipes, allergens, availability, delivery zones, contact details and policies, then complete merchant onboarding and sandbox/live payment verification. Email verification, password recovery and notification delivery are available through configured notification adapters. Automated refunds are not implemented. Authentication rate limits are process-local; this SQLite deployment is intended for a single server process. The SQLite API in Node 22 prints an experimental-feature notice.
+The storefront includes sample business content. Before accepting actual orders, verify recipes, allergens, availability, delivery zones, contact details and policies, then complete merchant onboarding and sandbox/live payment verification. Email verification, password recovery and notification delivery require configured notification adapters. Automated refunds are not implemented. Authentication rate limits are process-local; a Vercel deployment should use firewall or shared rate limits for protection across instances. Local SQLite hosting uses one backend process; Vercel uses hosted libSQL transactions.
 
 The 3D scene remains lazy-loaded, honors reduced motion, limits pixel ratio, and stops rendering outside the viewport. Its existing Three.js/GSAP bundle triggers Vite's size advisory; it is separate from checkout and account pages.
 ScrollTrigger's pin wrapper is restored in layout-effect cleanup before React removes the home page, so navigating from the animated scene to checkout does not leave React removing an already-reparented element.

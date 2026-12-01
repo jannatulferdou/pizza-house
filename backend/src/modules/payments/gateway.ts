@@ -88,9 +88,11 @@ export interface ValidatedPayment {
   currency: string;
   risk_level?: string | number;
 }
-export function acceptValidatedPayment(result: ValidatedPayment): Order {
-  return transaction(() => {
-    const order = getOrder(result.tran_id);
+export async function acceptValidatedPayment(
+  result: ValidatedPayment,
+): Promise<Order> {
+  return await transaction(async () => {
+    const order = await getOrder(result.tran_id);
     if (
       !order ||
       order.paymentMethod === "cod" ||
@@ -113,7 +115,7 @@ export function acceptValidatedPayment(result: ValidatedPayment): Order {
         });
       }
     }
-    saveOrder(order);
+    await saveOrder(order);
     return order;
   });
 }
@@ -147,7 +149,7 @@ paymentsRouter.post("/:outcome", async (req, res) => {
         risk_level: z.union([z.string(), z.number()]).optional(),
       })
       .parse(await response.json());
-    order = acceptValidatedPayment(result);
+    order = await acceptValidatedPayment(result);
   } else if (outcome === "success" || outcome === "ipn")
     throw new HttpError(400, "Missing payment validation ID.");
   // Unsigned cancel/fail callbacks cannot alter an order or release stock.

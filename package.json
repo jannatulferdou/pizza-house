@@ -15,7 +15,7 @@
     "dev": "concurrently -k -n api,web \"npm run dev --workspace=@pizza-house/backend\" \"npm run dev --workspace=@pizza-house/frontend\"",
     "dev:api": "npm run dev --workspace=@pizza-house/backend",
     "dev:web": "npm run dev --workspace=@pizza-house/frontend",
-    "typecheck": "npm run build --workspace=@pizza-house/shared && npm run typecheck --workspaces",
+    "typecheck": "npm run build --workspace=@pizza-house/shared && npm run typecheck --workspaces && tsc -p tsconfig.vercel.json",
     "build": "npm run build:backend && npm run build:frontend",
     "build:frontend": "npm run build --workspace=@pizza-house/frontend",
     "build:backend": "npm run build --workspace=@pizza-house/backend",

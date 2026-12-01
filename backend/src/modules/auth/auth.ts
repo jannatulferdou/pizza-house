@@ -52,10 +52,10 @@ function cookieToken(header?: string) {
       ?.slice(11) ?? ""
   );
 }
-export const sessionMiddleware: RequestHandler = (req, _res, next) => {
+export const sessionMiddleware: RequestHandler = async (req, _res, next) => {
   const token = cookieToken(req.headers.cookie);
   if (token) {
-    const row = db
+    const row = await db
       .prepare(
         "SELECT u.id, u.name, u.email, u.role FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.token = ? AND s.expires > ?",
       )
@@ -81,14 +81,12 @@ authRouter.use(
   }),
 );
 authRouter.get("/me", (req, res) => res.json({ user: req.user ?? null }));
-function createSession(user: User, res: import("express").Response) {
-  db.prepare("DELETE FROM sessions WHERE expires <= ?").run(Date.now());
+async function createSession(user: User, res: import("express").Response) {
+  await db.prepare("DELETE FROM sessions WHERE expires <= ?").run(Date.now());
   const token = randomBytes(32).toString("hex");
-  db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(
-    digest(token),
-    user.id,
-    Date.now() + sessionDays * 86_400_000,
-  );
+  await db
+    .prepare("INSERT INTO sessions VALUES (?, ?, ?)")
+    .run(digest(token), user.id, Date.now() + sessionDays * 86_400_000);
   res.cookie("ph_session", token, {
     httpOnly: true,
     sameSite: "lax",
@@ -103,29 +101,26 @@ authRouter.post("/register", async (req, res) => {
     .extend({ name: z.string().trim().min(2).max(80) })
     .parse(req.body);
   const password = await hashPassword(input.password);
-  // Check after the asynchronous hash so simultaneous requests cannot race the unique constraint.
-  if (db.prepare("SELECT id FROM users WHERE email = ?").get(input.email))
-    throw new HttpError(409, "An account with this email already exists.");
   const user: User = {
     id: randomUUID(),
     name: input.name,
     email: input.email,
     role: "customer",
   };
-  db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)").run(
-    user.id,
-    user.name,
-    user.email,
-    password,
-    user.role,
-  );
-  createSession(user, res);
+  const inserted = await db
+    .prepare(
+      "INSERT INTO users VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
+    )
+    .run(user.id, user.name, user.email, password, user.role);
+  if (!inserted.changes)
+    throw new HttpError(409, "An account with this email already exists.");
+  await createSession(user, res);
 });
 authRouter.post("/login", async (req, res) => {
   const input = credentials.parse(req.body);
-  const row = db
+  const row = (await db
     .prepare("SELECT * FROM users WHERE email = ?")
-    .get(input.email) as (User & { password: string }) | undefined;
+    .get(input.email)) as unknown as (User & { password: string }) | undefined;
   // Perform the same expensive operation for unknown emails.
   const valid = await matches(
     input.password,
@@ -133,15 +128,15 @@ authRouter.post("/login", async (req, res) => {
   );
   if (!row || !valid)
     throw new HttpError(401, "Email or password is incorrect.");
-  createSession(
+  await createSession(
     { id: row.id, name: row.name, email: row.email, role: row.role },
     res,
   );
 });
-authRouter.post("/logout", (req, res) => {
-  db.prepare("DELETE FROM sessions WHERE token = ?").run(
-    digest(cookieToken(req.headers.cookie)),
-  );
+authRouter.post("/logout", async (req, res) => {
+  await db
+    .prepare("DELETE FROM sessions WHERE token = ?")
+    .run(digest(cookieToken(req.headers.cookie)));
   res.clearCookie("ph_session", { path: "/" }).json({ ok: true });
 });
 export async function bootstrapAdmin() {
@@ -150,13 +145,17 @@ export async function bootstrapAdmin() {
     email: process.env.ADMIN_EMAIL,
     password: process.env.ADMIN_PASSWORD,
   });
-  if (db.prepare("SELECT id FROM users WHERE email = ?").get(input.email))
+  if (await db.prepare("SELECT id FROM users WHERE email = ?").get(input.email))
     return;
-  db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)").run(
-    randomUUID(),
-    "House manager",
-    input.email,
-    await hashPassword(input.password),
-    "admin",
-  );
+  await db
+    .prepare(
+      "INSERT INTO users VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
+    )
+    .run(
+      randomUUID(),
+      "House manager",
+      input.email,
+      await hashPassword(input.password),
+      "admin",
+    );
 }

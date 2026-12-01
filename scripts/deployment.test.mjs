@@ -13,6 +13,7 @@ test("compiled backend supports production login through a frontend proxy", { ti
     env: {
       ...process.env,
       NODE_ENV: "production", DATABASE_PATH: ":memory:",
+      TURSO_DATABASE_URL: "", TURSO_AUTH_TOKEN: "", VERCEL: "",
       HOST: "127.0.0.1", PORT: "0", TRUST_PROXY: "1",
       APP_URL: "https://shop.example.test",
       ADMIN_EMAIL: "", ADMIN_PASSWORD: "", SHOP_BRANCHES: "",

@@ -2,10 +2,19 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
-import type { Address, Order, Product, Quote, User } from "@pizza-house/shared/types";
+import type {
+  Address,
+  Order,
+  Product,
+  Quote,
+  User,
+} from "@pizza-house/shared/types";
 
 // Every run uses a fresh in-memory database, never the shop's local data.
 process.env.DATABASE_PATH = ":memory:";
+delete process.env.TURSO_DATABASE_URL;
+delete process.env.TURSO_AUTH_TOKEN;
+delete process.env.VERCEL;
 process.env.NODE_ENV = "test";
 process.env.ADMIN_EMAIL = "manager@example.test";
 process.env.ADMIN_PASSWORD = "local-test-manager-password";
@@ -17,7 +26,8 @@ const { db, getProducts, getOrder, getOrders } =
   await import("../lib/database.js");
 const { createOrder, changeOrderStatus } =
   await import("../modules/orders/service.js");
-const { acceptValidatedPayment } = await import("../modules/payments/gateway.js");
+const { acceptValidatedPayment } =
+  await import("../modules/payments/gateway.js");
 let server: Server,
   base: string,
   customerCookie: string,
@@ -256,7 +266,7 @@ test("customized quotes canonicalize toppings, preserve variants and ignore clie
       ).response.status,
       400,
     );
-  const stock = getProducts().find((p) => p.id === "pizza")!.stock;
+  const stock = (await getProducts()).find((p) => p.id === "pizza")!.stock;
   assert.equal(
     (
       await request(
@@ -281,7 +291,7 @@ test("customized quotes canonicalize toppings, preserve variants and ignore clie
 });
 
 test("customized orders persist choices, reserve shared stock and restore it once on cancellation", async () => {
-  const stock = getProducts().find((p) => p.id === "pizza")!.stock;
+  const stock = (await getProducts()).find((p) => p.id === "pizza")!.stock;
   const input = {
     items: [
       { id: "pizza", qty: 1 },
@@ -305,7 +315,10 @@ test("customized orders persist choices, reserve shared stock and restore it onc
   assert.equal(first.response.status, 201);
   assert.equal(first.data.order.items[1].price, 850);
   assert.equal(first.data.order.items[1].options?.crust, "cheese");
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock - 3);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock - 3,
+  );
   const retry = await request<{ order: Order }>(
     "/orders",
     "POST",
@@ -313,10 +326,16 @@ test("customized orders persist choices, reserve shared stock and restore it onc
     customerCookie,
   );
   assert.equal(retry.data.order.id, first.data.order.id);
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock - 3);
-  changeOrderStatus(first.data.order.id, "cancelled");
-  changeOrderStatus(first.data.order.id, "cancelled");
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock - 3,
+  );
+  await changeOrderStatus(first.data.order.id, "cancelled");
+  await changeOrderStatus(first.data.order.id, "cancelled");
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock,
+  );
   const invalidTotal = await request(
     "/orders",
     "POST",
@@ -324,11 +343,14 @@ test("customized orders persist choices, reserve shared stock and restore it onc
     customerCookie,
   );
   assert.equal(invalidTotal.response.status, 409);
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock,
+  );
 });
 
 test("COD checkout reserves stock once and duplicate retries return the same order", async () => {
-  const stock = getProducts().find((p) => p.id === "pizza")!.stock;
+  const stock = (await getProducts()).find((p) => p.id === "pizza")!.stock;
   const input = {
     items: [{ id: "pizza", qty: 2 }],
     coupon: "HOUSE10",
@@ -354,7 +376,10 @@ test("COD checkout reserves stock once and duplicate retries return the same ord
   assert.equal(first.data.order.id, retry.data.order.id);
   assert.equal(first.data.order.status, "confirmed");
   assert.equal(first.data.order.paymentStatus, "unpaid");
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock - 2);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock - 2,
+  );
   assert.equal(
     (
       await request(
@@ -388,7 +413,10 @@ test("COD checkout reserves stock once and duplicate retries return the same ord
     ).response.status,
     200,
   );
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock,
+  );
   assert.equal(
     (
       await request(
@@ -402,8 +430,8 @@ test("COD checkout reserves stock once and duplicate retries return the same ord
   );
 });
 test("insufficient stock or a changed total cannot partially create an order", async () => {
-  const stock = getProducts().find((p) => p.id === "pizza")!.stock,
-    count = getOrders().length;
+  const stock = (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    count = (await getOrders()).length;
   const result = await request(
     "/orders",
     "POST",
@@ -421,8 +449,11 @@ test("insufficient stock or a changed total cannot partially create an order", a
     customerCookie,
   );
   assert.equal(result.response.status, 400);
-  assert.equal(getProducts().find((p) => p.id === "pizza")!.stock, stock);
-  assert.equal(getOrders().length, count);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "pizza")!.stock,
+    stock,
+  );
+  assert.equal((await getOrders()).length, count);
   const stale = await request(
     "/orders",
     "POST",
@@ -437,7 +468,7 @@ test("insufficient stock or a changed total cannot partially create an order", a
     customerCookie,
   );
   assert.equal(stale.response.status, 409);
-  assert.equal(getOrders().length, count);
+  assert.equal((await getOrders()).length, count);
 });
 test("admin fulfillment validates transitions and only delivered buyers can review", async () => {
   const input = {
@@ -492,7 +523,7 @@ test("admin fulfillment validates transitions and only delivered buyers can revi
         .response.status,
       200,
     );
-  assert.equal(getOrder(id)!.paymentStatus, "paid");
+  assert.equal((await getOrder(id))!.paymentStatus, "paid");
   assert.equal(
     (await request("/products/burger/reviews", "POST", review, customerCookie))
       .response.status,
@@ -533,17 +564,19 @@ test("online checkout stays disabled without merchant credentials", async () => 
   );
   assert.equal(result.response.status, 503);
 });
-test("verified online payments check amount, currency and risk; callbacks are idempotent", () => {
-  const order = createOrder(
-    {
-      items: [{ id: "pizza", qty: 1 }],
-      coupon: "",
-      address,
-      paymentMethod: "card",
-      idempotencyKey: randomUUID(),
-      expectedTotal: 600,
-    },
-    customer,
+test("verified online payments check amount, currency and risk; callbacks are idempotent", async () => {
+  const order = (
+    await createOrder(
+      {
+        items: [{ id: "pizza", qty: 1 }],
+        coupon: "",
+        address,
+        paymentMethod: "card",
+        idempotencyKey: randomUUID(),
+        expectedTotal: 600,
+      },
+      customer,
+    )
   ).order;
   const valid = {
     status: "VALID",
@@ -552,57 +585,65 @@ test("verified online payments check amount, currency and risk; callbacks are id
     currency: "BDT",
     risk_level: "0",
   };
-  assert.throws(
-    () => acceptValidatedPayment({ ...valid, amount: 1 }),
+  await assert.rejects(
+    async () => await acceptValidatedPayment({ ...valid, amount: 1 }),
     /verification/,
   );
-  assert.throws(
-    () => acceptValidatedPayment({ ...valid, currency: "USD" }),
+  await assert.rejects(
+    async () => await acceptValidatedPayment({ ...valid, currency: "USD" }),
     /verification/,
   );
-  assert.throws(
-    () => acceptValidatedPayment({ ...valid, status: "INVALID_TRANSACTION" }),
+  await assert.rejects(
+    async () =>
+      await acceptValidatedPayment({ ...valid, status: "INVALID_TRANSACTION" }),
     /verification/,
   );
-  assert.equal(getOrder(order.id)!.status, "pending_payment");
-  assert.equal(acceptValidatedPayment(valid).status, "confirmed");
+  assert.equal((await getOrder(order.id))!.status, "pending_payment");
+  assert.equal((await acceptValidatedPayment(valid)).status, "confirmed");
   assert.equal(
-    acceptValidatedPayment({ ...valid, status: "VALIDATED" }).history.length,
+    (await acceptValidatedPayment({ ...valid, status: "VALIDATED" })).history
+      .length,
     2,
   );
-  const cancelled = changeOrderStatus(order.id, "cancelled");
+  const cancelled = await changeOrderStatus(order.id, "cancelled");
   assert.equal(cancelled.paymentStatus, "refund_required");
-  assert.equal(acceptValidatedPayment(valid).status, "cancelled");
+  assert.equal((await acceptValidatedPayment(valid)).status, "cancelled");
 });
-test("high-risk payments cannot be fulfilled, and late payments require a refund", () => {
-  const make = () =>
-    createOrder(
-      {
-        items: [{ id: "fries", qty: 1 }],
-        coupon: "",
-        address,
-        paymentMethod: "nagad",
-        idempotencyKey: randomUUID(),
-        expectedTotal: 240,
-      },
-      customer,
+test("high-risk payments cannot be fulfilled, and late payments require a refund", async () => {
+  const make = async () =>
+    (
+      await createOrder(
+        {
+          items: [{ id: "fries", qty: 1 }],
+          coupon: "",
+          address,
+          paymentMethod: "nagad",
+          idempotencyKey: randomUUID(),
+          expectedTotal: 240,
+        },
+        customer,
+      )
     ).order;
-  const risky = make();
+  const risky = await make();
   assert.equal(
-    acceptValidatedPayment({
-      status: "VALID",
-      tran_id: risky.id,
-      amount: 240,
-      currency: "BDT",
-      risk_level: 1,
-    }).paymentStatus,
+    (
+      await acceptValidatedPayment({
+        status: "VALID",
+        tran_id: risky.id,
+        amount: 240,
+        currency: "BDT",
+        risk_level: 1,
+      })
+    ).paymentStatus,
     "review",
   );
-  assert.throws(() => changeOrderStatus(risky.id, "preparing"));
-  const late = make();
-  changeOrderStatus(late.id, "cancelled");
-  const stock = getProducts().find((p) => p.id === "fries")!.stock;
-  const verified = acceptValidatedPayment({
+  await assert.rejects(
+    async () => await changeOrderStatus(risky.id, "preparing"),
+  );
+  const late = await make();
+  await changeOrderStatus(late.id, "cancelled");
+  const stock = (await getProducts()).find((p) => p.id === "fries")!.stock;
+  const verified = await acceptValidatedPayment({
     status: "VALID",
     tran_id: late.id,
     amount: 240,
@@ -611,7 +652,10 @@ test("high-risk payments cannot be fulfilled, and late payments require a refund
   });
   assert.equal(verified.status, "cancelled");
   assert.equal(verified.paymentStatus, "refund_required");
-  assert.equal(getProducts().find((p) => p.id === "fries")!.stock, stock);
+  assert.equal(
+    (await getProducts()).find((p) => p.id === "fries")!.stock,
+    stock,
+  );
 });
 test("admin can manage products and offers while invalid stock is rejected", async () => {
   assert.equal(
@@ -743,19 +787,19 @@ test("hosted checkout validates provider callbacks before confirming an online o
         .status,
       400,
     );
-    assert.equal(getOrder(transactionId)!.status, "pending_payment");
+    assert.equal((await getOrder(transactionId))!.status, "pending_payment");
     assert.equal(
       (await request("/payments/ipn", "POST", { val_id: "verified-id" }))
         .response.status,
       200,
     );
-    assert.equal(getOrder(transactionId)!.paymentStatus, "paid");
+    assert.equal((await getOrder(transactionId))!.paymentStatus, "paid");
     assert.equal(
       (await request("/payments/ipn", "POST", { val_id: "verified-id" }))
         .response.status,
       200,
     );
-    assert.equal(getOrder(transactionId)!.history.length, 2);
+    assert.equal((await getOrder(transactionId))!.history.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
     delete process.env.SSLCOMMERZ_STORE_ID;

@@ -1,4 +1,64 @@
-# Deploy the frontend and backend separately
+# Deploy the whole app on Vercel
+
+The repository now supports **one Vercel project** serving the React frontend and Express API, backed by a hosted **Turso/libSQL database**. Render is not needed for this setup. Local development still uses a SQLite file unless Turso variables are configured.
+
+## 1. Create the hosted database
+
+Create a libSQL-compatible database in [Turso](https://turso.tech/) and copy its connection URL (`libsql://...`) and database authentication token. Choose a database region close to your Vercel function region. This app uses `@libsql/client`; select a compatible libSQL database.
+
+No tables need to be created manually: the API initializes the schema and sample menu on first use. A new database starts with sample products and no existing accounts or orders. Existing local data is **not automatically uploaded**; if it must be retained, stop writes, back up the SQLite database (including outstanding WAL data), and import it using Turso's database import tooling before enabling the site.
+
+## 2. Import the repository in Vercel
+
+Use these settings, including when changing an existing frontend-only deployment:
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | Repository root (leave empty), **not** `frontend` |
+| Framework Preset | Other |
+| Node.js Version | 22.x |
+| Install Command | `npm ci --include=dev` |
+| Build Command | `npm run build` |
+| Output Directory | `frontend/dist` |
+
+The root [vercel.json](./vercel.json) supplies commands and routes. Clear old dashboard overrides for `.vercel/output`, `build:vercel`, and the frontend root directory. The nested [frontend/vercel.json](./frontend/vercel.json) belongs only to the alternative, split deployment below. `API_ORIGIN` is not needed for the single-project setup.
+
+Add these environment variables in **Vercel → Project Settings → Environment Variables**:
+
+```dotenv
+TURSO_DATABASE_URL=libsql://YOUR-DATABASE.turso.io
+TURSO_AUTH_TOKEN=YOUR-DATABASE-TOKEN
+APP_URL=https://YOUR-PRODUCTION-DOMAIN.vercel.app
+ADMIN_EMAIL=YOUR-ADMIN-EMAIL
+ADMIN_PASSWORD=YOUR-UNIQUE-PASSWORD-AT-LEAST-10-CHARACTERS
+CRON_SECRET=YOUR-RANDOM-SECRET
+```
+
+Use the actual production domain shown in Vercel's Domains settings for `APP_URL`. Update it when switching to a custom domain, then redeploy. The backend defaults to trusting one Vercel proxy hop. Leave `DATABASE_PATH` unset on Vercel: local file storage is intentionally rejected there. Keep all credentials server-side; do not use `VITE_` prefixes. Use a separate database and matching `APP_URL` for preview deployments instead of exposing the production database to previews.
+
+Deploy, then open `/api/health` to initialize the backend. It should return `{"ok":true}`. The configured administrator is created on startup; an existing customer account with that email is never promoted automatically. Sign in through `/account` and open `/admin`.
+
+## 3. Notifications and payment
+
+The Vercel entry point exports a handler; it does not start a listener or interval. API responses attach notification delivery to Vercel `waitUntil`. Failed deliveries remain in the database and are retried on later API traffic. Recovery links normally send immediately after the recovery request.
+
+For retries during quiet periods, have your scheduler call **GET `/api/cron/notifications`** with `Authorization: Bearer YOUR_CRON_SECRET`, for example every minute. No recurring job is provisioned automatically. Vercel Cron can use the same endpoint and `CRON_SECRET`; check your plan's scheduling limits before configuring it. A daily-only schedule is insufficient for timely password-reset retries (links expire after 30 minutes). Delivery is at-least-once: webhook receivers must deduplicate `Idempotency-Key`, including overlapping invocations from different instances.
+
+Email/SMS still require `EMAIL_WEBHOOK_URL` / `SMS_WEBHOOK_URL` and `NOTIFICATION_WEBHOOK_TOKEN`. Payments remain cash-on-delivery until SSLCommerz credentials are set. See [backend/.env.example](./backend/.env.example) for these and shop settings. Payment callbacks and secure cookies use the same public `APP_URL` as the frontend.
+
+## 4. Verify the deployment
+
+Check `/api/health`, `/api/config`, `/api/products`, and `/api/auth/me`. Unknown `/api/...` paths must return JSON 404s. Refresh `/account` and `/orders` directly. Register, sign in, place a cash-on-delivery order, and verify it in both order history and the administrator dashboard. Redeploy and confirm the account/order still exists. Test recovery and online payments separately after configuring providers.
+
+Local checks: `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:deployment`. Local tests use isolated databases; a real hosted connection still requires your Turso credentials and a deployed-site smoke test. Authentication rate limits are per function instance; use Vercel Firewall or a shared rate-limit store when enforcing limits across instances.
+
+Vercel Hobby is for personal, non-commercial use; running an actual shop requires a suitable commercial plan. Check [Hobby terms](https://vercel.com/docs/plans/hobby), [Cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing), and your database plan's quotas.
+
+---
+
+# Alternative: deploy the frontend and backend separately
+
+The instructions below retain the previous Vercel frontend + persistent backend option. Do not combine its frontend-only settings with the single-project setup above.
 
 This repository uses three npm workspaces:
 

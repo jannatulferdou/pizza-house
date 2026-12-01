@@ -24,7 +24,9 @@ app.disable("x-powered-by");
 // Leave unset for a direct connection; never trust arbitrary forwarded headers.
 const proxyHops = Number(process.env.TRUST_PROXY || 0);
 if (!Number.isInteger(proxyHops) || proxyHops < 0)
-  throw new Error("TRUST_PROXY must be a non-negative integer proxy hop count.");
+  throw new Error(
+    "TRUST_PROXY must be a non-negative integer proxy hop count.",
+  );
 app.set("trust proxy", proxyHops);
 app.use(
   helmet({
@@ -80,11 +82,14 @@ app.use("/api", (req, res, next) => {
 });
 app.use(sessionMiddleware);
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
-app.get("/api/config", (_req, res) =>
+app.get("/api/config", async (_req, res) =>
   res.json({
     zones: deliveryZones,
     branches: branches(),
-    notifications: { email: deliveryEnabled("email"), sms: deliveryEnabled("sms") },
+    notifications: {
+      email: deliveryEnabled("email"),
+      sms: deliveryEnabled("sms"),
+    },
     onlinePayments: onlinePaymentsEnabled(),
     sandbox: process.env.SSLCOMMERZ_SANDBOX !== "false",
     contact: {
@@ -92,7 +97,7 @@ app.get("/api/config", (_req, res) =>
       phone: process.env.SHOP_PHONE || "",
       whatsapp: process.env.SHOP_WHATSAPP || "",
     },
-    offers: getCoupons().filter((c) => c.active),
+    offers: (await getCoupons()).filter((c) => c.active),
   }),
 );
 app.use("/api/auth", authRouter);
