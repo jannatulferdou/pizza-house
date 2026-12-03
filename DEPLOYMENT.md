@@ -1,4 +1,24 @@
-# Deploy the whole app on Vercel
+# Deploy backend and frontend as separate Vercel projects
+
+For a backend-only deployment, import this repository into Vercel and set **Root Directory to `backend`**. Enable **Include source files outside Root Directory** because the backend uses the shared workspace and root lockfile. Use **Other** as the framework and **22.x** as the Node.js version.
+
+The backend's [vercel.json](./backend/vercel.json) supplies these settings:
+
+| Setting | Backend project value |
+| --- | --- |
+| Install Command | `cd .. && npm ci --include=dev` |
+| Build Command | `npm run build` |
+| Output Directory | `public` |
+
+Clear any old `dist` or `frontend/dist` Output Directory overrides. This build runs in the backend workspace and only compiles shared/backend code. The [API entry point](./backend/api/index.ts) serves requests as a Vercel Function. The small public folder is for static files only; compiled backend files must not be published as static output.
+
+Set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `APP_URL` (the **frontend** production origin), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optionally `CRON_SECRET` in the backend project. The database, notifications, and payment instructions below also apply to this deployment. Deploy the latest Git commit, then check `https://YOUR-BACKEND.vercel.app/api/health` for `{"ok":true}`. The backend root URL is not the storefront.
+
+For the separate frontend project, set Root Directory to `frontend`, enable files outside that directory, and use the existing frontend configuration: install `cd .. && npm ci --include=dev`, build `npm run build:vercel`, output `.vercel/output`. Set its `API_ORIGIN=https://YOUR-BACKEND.vercel.app` (no `/api` suffix), then deploy. Update the backend's `APP_URL` to the actual frontend production origin and redeploy if needed. Browser requests use the frontend's API proxy, keeping authentication cookies on the frontend domain.
+
+The single-project option below is still supported; it uses different root/output settings.
+
+# Alternative: deploy the whole app on Vercel
 
 The repository now supports **one Vercel project** serving the React frontend and Express API, backed by a hosted **Turso/libSQL database**. Render is not needed for this setup. Local development still uses a SQLite file unless Turso variables are configured.
 
